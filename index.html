@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Super Mario Bros - HTML5</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #1a1a2e;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Arial', sans-serif;
+        }
+        .game-wrapper {
+            background: #2d2d44;
+            padding: 20px;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+        }
+        canvas {
+            display: block;
+            background: #6b8cff;
+            border-radius: 10px;
+            border: 4px solid #ffd700;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.3);
+            cursor: pointer;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 15px;
+            color: white;
+            font-weight: bold;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+        .controls button {
+            padding: 10px 25px;
+            background: #ffd700;
+            border: none;
+            border-radius: 30px;
+            font-weight: bold;
+            font-size: 16px;
+            color: #1a1a2e;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 4px 0 #b8860b;
+        }
+        .controls button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 #b8860b;
+        }
+        .controls button:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #b8860b;
+        }
+        .info {
+            display: flex;
+            gap: 30px;
+            font-size: 18px;
+        }
+        .info span {
+            color: #ffd700;
+        }
+        .keys {
+            color: #aaa;
+            font-size: 14px;
+            display: flex;
+            gap: 15px;
+        }
+        .keys kbd {
+            background: #444;
+            padding: 4px 12px;
+            border-radius: 6px;
+            color: white;
+            border: 1px solid #666;
+        }
+        @media (max-width: 700px) {
+            canvas { width: 100%; height: auto; }
+            .controls { flex-direction: column; gap: 10px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper">
+        <canvas id="gameCanvas" width="1000" height="500"></canvas>
+        <div class="controls">
+            <div class="info">
+                <div>🏆 Skor: <span id="scoreDisplay">0</span></div>
+                <div>❤️ Nyawa: <span id="livesDisplay">3</span></div>
+                <div>🎯 Status: <span id="statusDisplay">▶️ Bermain</span></div>
+            </div>
+            <button id="restartBtn">🔄 Mulai Ulang</button>
+            <div class="keys">
+                <kbd>←</kbd> <kbd>→</kbd> Gerak &nbsp;|&nbsp; <kbd>Spasi</kbd> Lompat
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreSpan = document.getElementById('scoreDisplay');
+        const livesSpan = document.getElementById('livesDisplay');
+        const statusSpan = document.getElementById('statusDisplay');
+
+        // ========== KONSTANTA ==========
+        const GRAVITY = 0.6;
+        const FRICTION = 0.82;
+        const MAX_SPEED = 5;
+
+        // ========== VARIABEL GAME ==========
+        let gameState = 'playing'; // playing, gameover, win
+        let score = 0;
+        let lives = 3;
+        let cameraX = 0;
+        const LEVEL_WIDTH = 3200;
+
+        // ========== PLAYER ==========
+        let player = {
+            x: 50, y: 350,
+            w: 30, h: 40,
+            vx: 0, vy: 0,
+            onGround: false,
+            facing: 1, // 1 = kanan, -1 = kiri
+            frame: 0,
+            frameCounter: 0
+        };
+
+        // ========== PLATFORM ==========
+        let platforms = [];
+        // ========== MUSUH ==========
+        let enemies = [];
+        // ========== KOIN ==========
+        let coins = [];
+        // ========== TANGGA (untuk naik ke bendera) ==========
+        let stairs = [];
+        // ========== BENDERA (goal) ==========
+        let flag = { x: 3050, y: 200, w: 20, h: 80, poleY: 120, flagY: 80 };
+
+        // ========== FUNGSI INISIALISASI LEVEL ==========
+        function initLevel() {
+            platforms = [];
+            enemies = [];
+            coins = [];
+            stairs = [];
+            flag = { x: 3050, y: 200, w: 20, h: 80, poleY: 120, flagY: 80 };
+
+            // ----- PLATFORM DASAR (level panjang) -----
+            // Ground utama (dengan celah)
+            // Segmen 1: dari x=0 sampai x=600
+            platforms.push({ x: 0, y: 440, w: 600, h: 60, type: 'ground' });
+            // Celah 200px
+            // Segmen 2: dari x=800 sampai x=1400
+            platforms.push({ x: 800, y: 440, w: 600, h: 60, type: 'ground' });
+            // Celah 150px
+            // Segmen 3: dari x=1550 sampai x=2200
+            platforms.push({ x: 1550, y: 440, w: 650, h: 60, type: 'ground' });
+            // Celah 100px
+            // Segmen 4: dari x=2300 sampai x=3200
+            platforms.push({ x: 2300, y: 440, w: 900, h: 60, type: 'ground' });
+
+            // ----- PLATFORM MELAYANG (untuk variasi) -----
+            // Platform rendah
+            platforms.push({ x: 300, y: 360, w: 120, h: 20, type: 'brick' });
+            platforms.push({ x: 500, y: 300, w: 100, h: 20, type: 'brick' });
+            platforms.push({ x: 900, y: 360, w: 130, h: 20, type: 'brick' });
+            platforms.push({ x: 1100, y: 290, w: 100, h: 20, type: 'brick' });
+            // Platform di atas celah
+            platforms.push({ x: 650, y: 380, w: 100, h: 20, type: 'brick' }); // di atas celah 1
+            platforms.push({ x: 1450, y: 380, w: 100, h: 20, type: 'brick' }); // di atas celah 2
+            // Platform tinggi
+            platforms.push({ x: 1700, y: 320, w: 120, h: 20, type: 'brick' });
+            platforms.push({ x: 1900, y: 250, w: 100, h: 20, type: 'brick' });
+            platforms.push({ x: 2100, y: 320, w: 120, h: 20, type: 'brick' });
+
+            // ----- TANGGA (menuju bendera) -----
+            // Tangga 5 anak tangga
+            const stairStartX = 2700;
+            const stairYBase = 440;
+            for (let i = 0; i < 6; i++) {
+                stairs.push({
+                    x: stairStartX + i * 30,
+                    y: stairYBase - i * 30 - 20,
+                    w: 30,
+                    h: 20
+                });
+            }
+
+            // ----- KOIN (tersebar) -----
+            const coinPositions = [
+                [150, 400], [250, 400], [350, 330], [450, 400], [520, 270],
+                [650, 350], [750, 350], // di atas celah 1
+                [850, 400], [950, 330], [1050, 400], [1150, 260],
+                [1250, 400], [1350, 400], 
+                [1480, 350], // di atas celah 2
+                [1600, 400], [1700, 290], [1800, 400], [1920, 220],
+                [2000, 400], [2100, 290], [2200, 400],
+                [2400, 400], [2550, 400], [2650, 400],
+                // koin di sekitar tangga
+                [2750, 380], [2780, 350], [2810, 320], [2840, 290], [2870, 260]
+            ];
+            coinPositions.forEach(pos => {
+                coins.push({ x: pos[0], y: pos[1], w: 16, h: 16, collected: false });
+            });
+
+            // ----- MUSUH (bergerak horizontal) -----
+            enemies.push({
+                x: 400, y: 420, w: 30, h: 30,
+                vx: 1.5, minX: 350, maxX: 580,
+                type: 'goomba'
+            });
+            enemies.push({
+                x: 1000, y: 420, w: 30, h: 30,
+                vx: 1.8, minX: 900, maxX: 1250,
+                type: 'goomba'
+            });
+            enemies.push({
+                x: 1700, y: 420, w: 30, h: 30,
+                vx: 2.0, minX: 1600, maxX: 1950,
+                type: 'goomba'
+            });
+            enemies.push({
+                x: 2400, y: 420, w: 30, h: 30,
+                vx: 1.6, minX: 2300, maxX: 2600,
+                type: 'goomba'
+            });
+
+            // Reset player
+            player.x = 50;
+            player.y = 350;
+            player.vx = 0;
+            player.vy = 0;
+            player.onGround = false;
+            cameraX = 0;
+            score = 0;
+            lives = 3;
+            gameState = 'playing';
+            updateUI();
+        }
+
+        // ========== UPDATE UI ==========
+        function updateUI() {
+            scoreSpan.textContent = score;
+            livesSpan.textContent = lives;
+            if (gameState === 'playing') statusSpan.textContent = '▶️ Bermain';
+            else if (gameState === 'gameover') statusSpan.textContent = '💀 Game Over';
+            else if (gameState === 'win') statusSpan.textContent = '🏆 MENANG!';
+        }
+
+        // ========== COLLISION DETEKSI ==========
+        function rectCollide(a, b) {
+            return a.x < b.x + b.w && a.x + a.w > b.x &&
+                a.y < b.y + b.h && a.y + a.h > b.y;
+        }
+
+        // ========== UPDATE PLAYER ==========
+        function updatePlayer() {
+            if (gameState !== 'playing') return;
+
+            // Gerak horizontal
+            let moveX = 0;
+            if (keys['ArrowLeft'] || keys['KeyA']) { moveX = -1; player.facing = -1; }
+            if (keys['ArrowRight'] || keys['KeyD']) { moveX = 1; player.facing = 1; }
+
+            if (moveX !== 0) {
+                player.vx += moveX * 0.8;
+                if (Math.abs(player.vx) > MAX_SPEED) player.vx = MAX_SPEED * moveX;
+            } else {
+                player.vx *= FRICTION;
+                if (Math.abs(player.vx) < 0.1) player.vx = 0;
+            }
+
+            // Lompat
+            if ((keys['Space'] || keys['KeyW'] || keys['ArrowUp']) && player.onGround) {
+                player.vy = -12;
+                player.onGround = false;
+            }
+
+            // Gravitasi
+            player.vy += GRAVITY;
+            if (player.vy > 15) player.vy = 15;
+
+            // Pergerakan X
+            player.x += player.vx;
+
+            // Collision X dengan platform
+            for (let plat of platforms) {
+                if (rectCollide(player, plat)) {
+                    if (player.vx > 0) {
+                        player.x = plat.x - player.w;
+                    } else if (player.vx < 0) {
+                        player.x = plat.x + plat.w;
+                    }
+                    player.vx = 0;
+                }
+            }
+
+            // Pergerakan Y
+            player.y += player.vy;
+            player.onGround = false;
+
+            // Collision Y dengan platform
+            for (let plat of platforms) {
+                if (rectCollide(player, plat)) {
+                    if (player.vy > 0) {
+                        player.y = plat.y - player.h;
+                        player.vy = 0;
+                        player.onGround = true;
+                    } else if (player.vy < 0) {
+                        player.y = plat.y + plat.h;
+                        player.vy = 0;
+                    }
+                }
+            }
+
+            // Collision dengan tangga (agar player bisa naik)
+            for (let stair of stairs) {
+                if (rectCollide(player, stair)) {
+                    // Jika player berada di atas tangga, naik
+                    if (player.vy >= 0 && player.y + player.h - stair.y < 15) {
+                        player.y = stair.y - player.h;
+                        player.vy = 0;
+                        player.onGround = true;
+                    }
+                    // Jika dari samping
+                    else if (player.x + player.w - stair.x < 10 && player.vx > 0) {
+                        player.x = stair.x - player.w;
+                    } else if (stair.x + stair.w - player.x < 10 && player.vx < 0) {
+                        player.x = stair.x + stair.w;
+                    }
+                }
+            }
+
+            // Batas kiri/kanan level
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.w > LEVEL_WIDTH) player.x = LEVEL_WIDTH - player.w;
+
+            // Jatuh ke jurang
+            if (player.y > 600) {
+                lives--;
+                if (lives <= 0) {
+                    gameState = 'gameover';
+                } else {
+                    player.x = 50;
+                    player.y = 350;
+                    player.vx = 0;
+                    player.vy = 0;
+                    cameraX = 0;
+                }
+                updateUI();
+            }
+
+            // Koin
+            for (let coin of coins) {
+                if (!coin.collected && rectCollide(player, coin)) {
+                    coin.collected = true;
+                    score += 10;
+                    updateUI();
+                }
+            }
+
+            // Musuh
+            for (let enemy of enemies) {
+                if (rectCollide(player, enemy)) {
+                    // Cek apakah player jatuh di atas musuh
+                    if (player.vy > 0 && player.y + player.h - enemy.y < 20) {
+                        // Hancurkan musuh
+                        enemy.dead = true;
+                        player.vy = -8;
+                        score += 20;
+                        updateUI();
+                    } else {
+                        // Player terkena musuh
+                        lives--;
+                        if (lives <= 0) {
+                            gameState = 'gameover';
+                        } else {
+                            player.x = 50;
+                            player.y = 350;
+                            player.vx = 0;
+                            player.vy = 0;
+                            cameraX = 0;
+                        }
+                        updateUI();
+                    }
+                }
+            }
+            // Hapus musuh mati
+            enemies = enemies.filter(e => !e.dead);
+
+            // Cek menang: player menyentuh bendera
+            if (rectCollide(player, flag)) {
+                gameState = 'win';
+                updateUI();
+            }
+
+            // Kamera mengikuti player
+            let targetCam = player.x - canvas.width / 3;
+            cameraX += (targetCam - cameraX) * 0.1;
+            if (cameraX < 0) cameraX = 0;
+            if (cameraX > LEVEL_WIDTH - canvas.width) cameraX = LEVEL_WIDTH - canvas.width;
+
+            // Animasi frame
+            if (Math.abs(player.vx) > 0.5) {
+                player.frameCounter++;
+                if (player.frameCounter > 6) {
+                    player.frameCounter = 0;
+                    player.frame = (player.frame + 1) % 4;
+                }
+            } else {
+                player.frame = 0;
+                player.frameCounter = 0;
+            }
+        }
+
+        // ========== UPDATE MUSUH ==========
+        function updateEnemies() {
+            for (let enemy of enemies) {
+                enemy.x += enemy.vx;
+                if (enemy.x <= enemy.minX || enemy.x + enemy.w >= enemy.maxX) {
+                    enemy.vx *= -1;
+                }
+            }
+        }
+
+        // ========== RENDER ==========
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // ----- SKY dengan gradasi -----
+            let grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            grad.addColorStop(0, '#6b8cff');
+            grad.addColorStop(0.7, '#87CEEB');
+            grad.addColorStop(1, '#b8d4e3');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // ----- GAMBAR ELEMEN LEVEL (dengan offset kamera) -----
+            ctx.save();
+            ctx.translate(-cameraX, 0);
+
+            // --- Platform ---
+            for (let plat of platforms) {
+                if (plat.x + plat.w < cameraX || plat.x > cameraX + canvas.width) continue;
+                if (plat.type === 'ground') {
+                    ctx.fillStyle = '#4a7c3f';
+                    ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+                    ctx.fillStyle = '#5a9c4f';
+                    ctx.fillRect(plat.x, plat.y, plat.w, 8);
+                    // Detail rumput
+                    ctx.fillStyle = '#3a6c2f';
+                    for (let i = 0; i < plat.w; i += 20) {
+                        ctx.fillRect(plat.x + i, plat.y - 2, 8, 4);
+                    }
+                } else {
+                    // Brick
+                    ctx.fillStyle = '#c67b30';
+                    ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+                    ctx.strokeStyle = '#8b5a2b';
+                    ctx.lineWidth = 1;
+                    for (let i = 0; i < plat.w; i += 20) {
+                        ctx.beginPath();
+                        ctx.moveTo(plat.x + i, plat.y);
+                        ctx.lineTo(plat.x + i, plat.y + plat.h);
+                        ctx.stroke();
+                    }
+                    ctx.strokeRect(plat.x, plat.y, plat.w, plat.h);
+                }
+            }
+
+            // --- Tangga ---
+            for (let stair of stairs) {
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(stair.x, stair.y, stair.w, stair.h);
+                ctx.fillStyle = '#A0522D';
+                ctx.fillRect(stair.x + 2, stair.y + 2, stair.w - 4, 4);
+                ctx.strokeStyle = '#5D3A1A';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(stair.x, stair.y, stair.w, stair.h);
+            }
+
+            // --- Koin ---
+            for (let coin of coins) {
+                if (coin.collected) continue;
+                if (coin.x + coin.w < cameraX || coin.x > cameraX + canvas.width) continue;
+                ctx.fillStyle = '#FFD700';
+                ctx.shadowColor = '#FFA500';
+                ctx.shadowBlur = 15;
+                ctx.beginPath();
+                ctx.ellipse(coin.x + 8, coin.y + 8, 8, 10, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#DAA520';
+                ctx.font = '14px Arial';
+                ctx.fillText('$', coin.x + 2, coin.y + 14);
+            }
+
+            // --- Musuh ---
+            for (let enemy of enemies) {
+                if (enemy.x + enemy.w < cameraX || enemy.x > cameraX + canvas.width) continue;
+                // Body
+                ctx.fillStyle = '#8B0000';
+                ctx.beginPath();
+                ctx.ellipse(enemy.x + 15, enemy.y + 15, 15, 13, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#A52A2A';
+                ctx.beginPath();
+                ctx.ellipse(enemy.x + 15, enemy.y + 18, 12, 10, 0, 0, Math.PI * 2);
+                ctx.fill();
+                // Mata
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(enemy.x + 8, enemy.y + 10, 5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(enemy.x + 22, enemy.y + 10, 5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(enemy.x + 10, enemy.y + 10, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(enemy.x + 24, enemy.y + 10, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+                // Alis marah
+                ctx.strokeStyle = 'black';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(enemy.x + 3, enemy.y + 4);
+                ctx.lineTo(enemy.x + 12, enemy.y + 1);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(enemy.x + 27, enemy.y + 4);
+                ctx.lineTo(enemy.x + 18, enemy.y + 1);
+                ctx.stroke();
+                // Kaki
+                ctx.fillStyle = '#4a2a1a';
+                ctx.fillRect(enemy.x + 2, enemy.y + 26, 10, 6);
+                ctx.fillRect(enemy.x + 18, enemy.y + 26, 10, 6);
+            }
+
+            // --- Bendera (Goal) ---
+            // Tiang
+            ctx.fillStyle = '#666';
+            ctx.fillRect(flag.x + 8, flag.poleY, 4, flag.h);
+            // Bendera
+            ctx.fillStyle = '#FF1744';
+            ctx.beginPath();
+            ctx.moveTo(flag.x + 12, flag.flagY);
+            ctx.lineTo(flag.x + 45, flag.flagY + 15);
+            ctx.lineTo(flag.x + 12, flag.flagY + 30);
+            ctx.closePath();
+            ctx.fill();
+            // Bintang di bendera
+            ctx.fillStyle = '#FFD700';
+            ctx.font = '16px Arial';
+            ctx.fillText('★', flag.x + 20, flag.flagY + 20);
+            // Tulisan GOAL
+            ctx.fillStyle = '#FFD700';
+            ctx.font = 'bold 14px Arial';
+            ctx.fillText('🏁 GOAL', flag.x - 15, flag.poleY - 10);
+
+            // --- Player (Mario) ---
+            // Body
+            ctx.fillStyle = '#E53935';
+            ctx.fillRect(player.x + 4, player.y + 12, 22, 22);
+            // Overall
+            ctx.fillStyle = '#1565C0';
+            ctx.fillRect(player.x + 2, player.y + 22, 26, 14);
+            // Kepala
+            ctx.fillStyle = '#FFCC80';
+            ctx.beginPath();
+            ctx.arc(player.x + 15, player.y + 10, 12, 0, Math.PI * 2);
+            ctx.fill();
+            // Topi
+            ctx.fillStyle = '#E53935';
+            ctx.beginPath();
+            ctx.ellipse(player.x + 15, player.y + 3, 14, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillRect(player.x + 4, player.y - 2, 22, 6);
+            // Visor topi
+            ctx.fillStyle = '#C62828';
+            ctx.fillRect(player.x + 12, player.y + 2, 12, 4);
+            // Mata
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(player.x + 10, player.y + 8, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(player.x + 20, player.y + 8, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#1a1a2e';
+            ctx.beginPath();
+            ctx.arc(player.x + 12, player.y + 8, 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(player.x + 22, player.y + 8, 2, 0, Math.PI * 2);
+            ctx.fill();
+            // Kumis
+            ctx.fillStyle = '#4a2a1a';
+            ctx.fillRect(player.x + 6, player.y + 13, 18, 3);
+            // Sepatu
+            ctx.fillStyle = '#5D4037';
+            ctx.fillRect(player.x + 2, player.y + 36, 10, 6);
+            ctx.fillRect(player.x + 18, player.y + 36, 10, 6);
+
+            // Tangan (sesuai arah)
+            ctx.fillStyle = '#FFCC80';
+            if (player.facing > 0) {
+                ctx.fillRect(player.x + 24, player.y + 14, 6, 6);
+            } else {
+                ctx.fillRect(player.x, player.y + 14, 6, 6);
+            }
+
+            ctx.restore();
+
+            // ----- UI di atas canvas (tidak ikut kamera) -----
+            // Bar progres
+            ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            ctx.fillRect(10, 10, 200, 16);
+            ctx.fillStyle = '#4CAF50';
+            let progress = Math.min(1, (player.x + cameraX) / LEVEL_WIDTH);
+            ctx.fillRect(10, 10, 200 * progress, 16);
+            ctx.fillStyle = 'white';
+            ctx.font = '10px Arial';
+            ctx.fillText('PROGRESS', 70, 23);
+
+            // Pesan menang / game over
+            if (gameState === 'win') {
+                ctx.fillStyle = 'rgba(0,0,0,0.6)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#FFD700';
+                ctx.font = 'bold 60px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('🏆 MENANG!', canvas.width/2, 200);
+                ctx.fillStyle = 'white';
+                ctx.font = '24px Arial';
+                ctx.fillText('Skor: ' + score, canvas.width/2, 260);
+                ctx.fillStyle = '#aaa';
+                ctx.font = '18px Arial';
+                ctx.fillText('Klik "Mulai Ulang" untuk bermain lagi', canvas.width/2, 320);
+                ctx.textAlign = 'left';
+            }
+
+            if (gameState === 'gameover') {
+                ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#FF1744';
+                ctx.font = 'bold 60px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('💀 GAME OVER', canvas.width/2, 200);
+                ctx.fillStyle = 'white';
+                ctx.font = '24px Arial';
+                ctx.fillText('Skor: ' + score, canvas.width/2, 260);
+                ctx.fillStyle = '#aaa';
+                ctx.font = '18px Arial';
+                ctx.fillText('Klik "Mulai Ulang" untuk mencoba lagi', canvas.width/2, 320);
+                ctx.textAlign = 'left';
+            }
+        }
+
+        // ========== GAME LOOP ==========
+        function gameLoop() {
+            if (gameState === 'playing') {
+                updateEnemies();
+                updatePlayer();
+            }
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ========== KEYBOARD ==========
+        let keys = {};
+        document.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+                e.preventDefault();
+            }
+        });
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        // ========== RESTART ==========
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            initLevel();
+            updateUI();
+        });
+
+        // ========== START ==========
+        initLevel();
+        updateUI();
+        gameLoop();
+    </script>
+</body>
+</html>
